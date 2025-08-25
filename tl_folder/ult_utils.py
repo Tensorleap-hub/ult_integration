@@ -90,7 +90,8 @@ def onnx_exporter(cfg,h5=False):
     return str(exported_model_path)
 
 def create_data_with_ult(cfg,yolo_data, phase='val'):
-    n_samples = len(os.listdir(yolo_data[phase]))
+    n_samples = sum(1 for _ in open(yolo_data[phase])) if yolo_data[phase].endswith(".txt") else len(
+        os.listdir(yolo_data[phase]))
     dataset = build_yolo_dataset(cfg, yolo_data[phase],n_samples , yolo_data, mode='val', stride=32)
     return dataset, n_samples
 
@@ -295,9 +296,24 @@ def get_global_params():
     dataset_yaml=get_dataset_yaml(cfg)#doable
     criterion=get_criterion(Path(cfg.model),cfg,test_pr)#problemtic
     all_clss=dataset_yaml["names"]
+    if isinstance(all_clss, list):
+        all_clss={v: k for k, v in enumerate(all_clss)}
     cls_mapping = {v: k for k, v in all_clss.items()}
     wanted_cls_dic=get_wanted_cls(cls_mapping,cfg)
     predictor=get_predictor_obj(cfg,yolo_data)#problemtic
     possible_float_like_nan_types = {f"count of '{v}' class ({k})": DatasetMetadataType.float for k, v in
                                      all_clss.items()}
     return  dir_path, cfg, yolo_data, dataset_yaml, criterion, all_clss, cls_mapping, wanted_cls_dic, predictor, possible_float_like_nan_types
+
+
+def get_dataset_split(phase, run_path="/Users/yamtawachi/tensorleap/datasets"):
+    data = np.load(os.path.join(run_path, "dataset_split.npz"))
+
+    d = {
+        "val": data["val_idxs"],
+        "test": data["test_idxs"],
+        "train": data["train_labeled_idxs"],
+        "unlabeled": data["train_unlabeled_idxs"]
+    }
+    # Convert numpy.int32 to Python int
+    return [int(x) for x in d[phase]]

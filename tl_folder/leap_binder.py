@@ -2,7 +2,8 @@ import torch
 from typing import List, Dict, Union
 import numpy as np
 from ult_utils import create_data_with_ult, pre_process_dataloader, \
-    update_dict_count_cls, bbox_area_and_aspect_ratio, calculate_iou_all_pairs, validate_supported_models, extract_mapping, onnx_exporter, output_to_target, get_global_params
+    update_dict_count_cls, bbox_area_and_aspect_ratio, calculate_iou_all_pairs, validate_supported_models, \
+    extract_mapping, onnx_exporter, output_to_target, get_global_params,get_dataset_split
 
 from code_loader import leap_binder
 from code_loader.contract.datasetclasses import PreprocessResponse, ConfusionMatrixElement
@@ -23,7 +24,7 @@ from ultralytics.utils.metrics import box_iou #doable
 
 
 
-dir_path, cfg, yolo_data, dataset_yaml, criterion, all_clss, cls_mapping, wanted_cls_dic, predictor, possible_float_like_nan_types=get_global_params()
+dir_path, cfg, yolo_data, dataset_yaml, criterion, all_clss, cls_mapping, wanted_cls_dic, predictor, possible_float_like_nan_types,=get_global_params()
 
 # ----------------------------------------------------data processing---------------------------------------------------
 
@@ -41,7 +42,7 @@ def preprocess_func_leap() -> List[PreprocessResponse]:
     for phase, dataset_type in zip(phases, dataset_types):
         data_loader, n_samples = create_data_with_ult(cfg, yolo_data, phase=phase)
         responses.append(
-            PreprocessResponse(sample_ids=list(range(n_samples)),
+            PreprocessResponse(sample_ids=get_dataset_split(phase),
                                data={'dataloader':data_loader},
                                sample_id_type=int,
                                state=dataset_type))
@@ -155,7 +156,7 @@ def bb_decoder(image: np.ndarray, predictions: np.ndarray) -> LeapImageWithBBox:
 #Greedy one2one iou
 @tensorleap_custom_metric("ious", direction=MetricDirection.Upward)
 def ious(y_pred: np.ndarray,preprocess: SamplePreprocessResponse):
-    default_value =  np.ones(1) * -1 # TODO - set to NONE
+    default_value =  [None] #np.ones(1) * -1 # TODO - set to NONE
     batch = preprocess.preprocess_response.data['dataloader'][int(preprocess.sample_ids)]
     batch["imgsz"]     = (batch["resized_shape"],)
     batch["ori_shape"] = (batch["ori_shape"],)
@@ -168,7 +169,7 @@ def ious(y_pred: np.ndarray,preprocess: SamplePreprocessResponse):
                           np.array(list(wanted_cls_dic.values())))
     cls_gt, boxes_gt = pbatch.pop("cls"), pbatch.pop("bboxes")
     predn   = predictor._prepare_pred(pred, pbatch)
-    iou_dic = dict.fromkeys(wanted_cls_dic.keys(), default_value)
+    iou_dic = dict.fromkeys(map(str, wanted_cls_dic.keys()), default_value)
     if boxes_gt.shape[0] == 0 and predn["bboxes"].shape[0] == 0:
         iou_dic["mean sample iou"] = default_value
         return iou_dic
@@ -189,7 +190,7 @@ def ious(y_pred: np.ndarray,preprocess: SamplePreprocessResponse):
     for c_id, c_name in wanted_cls_dic.items():
         mask_c = (cls_gt.numpy() == c_name) & wanted_mask
         if mask_c.any():
-            iou_dic[c_id] = np.expand_dims(assigned_iou_per_gt[mask_c].mean(), axis=0)
+            iou_dic[str(c_id)] = np.expand_dims(assigned_iou_per_gt[mask_c].mean(), axis=0)
 
     iou_dic["mean sample iou"] = mean_iou_sample
     return iou_dic
@@ -296,7 +297,7 @@ def run_inference(
         model = tf.keras.models.load_model(m_path) if keras_model else ort.InferenceSession(m_path)
         responses = preprocess_func_leap()
         for subset in responses:  # [training, validation, test ,unlabeled]
-            for idx in range(4):
+            for idx in range(10):
                 s_prepro = SamplePreprocessResponse(np.array(idx), subset)
 
                 # get input images
